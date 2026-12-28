@@ -11,6 +11,7 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workf
 import {
 	getAccounts,
 	getFlowAccounts,
+	getYouTubeAccounts,
 	listConnectedAccounts,
 	sociahiveApiRequest,
 	toUtcIso,
@@ -58,6 +59,7 @@ export class Sociahive implements INodeType {
 					{ name: 'Flow', value: 'flow' },
 					{ name: 'Media', value: 'media' },
 					{ name: 'Post', value: 'post' },
+					{ name: 'YouTube Video', value: 'youtubeVideo' },
 				],
 				default: 'post',
 			},
@@ -180,6 +182,15 @@ export class Sociahive implements INodeType {
 						displayName: 'Media Item',
 						name: 'items',
 						values: [
+							{
+								displayName: 'Cover URL',
+								name: 'coverUrl',
+								type: 'string',
+								default: '',
+								placeholder: 'https://example.com/cover.jpg',
+								description:
+									'For a video: an image used as its cover on YouTube, Facebook, Instagram and Pinterest',
+							},
 							{
 								displayName: 'Type',
 								name: 'type',
@@ -410,6 +421,120 @@ export class Sociahive implements INodeType {
 					},
 				],
 			},
+
+			// ── YouTube video ────────────────────────────────────────
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: { show: { resource: ['youtubeVideo'] } },
+				options: [
+					{
+						name: 'Add to Playlist',
+						value: 'addToPlaylist',
+						description: 'Add a video to a playlist of your channel',
+						action: 'Add a video to a playlist',
+					},
+					{
+						name: 'Get Many',
+						value: 'getAll',
+						description: "List your channel's videos, newest first",
+						action: 'Get many videos',
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						description: 'Change the title, description, tags or visibility of a video',
+						action: 'Update a video',
+					},
+				],
+				default: 'getAll',
+			},
+			{
+				displayName: 'Account Name or ID',
+				name: 'youtubeAccountId',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getYouTubeAccounts' },
+				required: true,
+				default: '',
+				displayOptions: { show: { resource: ['youtubeVideo'] } },
+				description:
+					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+			},
+			{
+				displayName: 'Video ID',
+				name: 'videoId',
+				type: 'string',
+				required: true,
+				default: '',
+				placeholder: 'dQw4w9WgXcQ',
+				displayOptions: {
+					show: { resource: ['youtubeVideo'], operation: ['update', 'addToPlaylist'] },
+				},
+				description: 'Any video of the channel, also one that was not posted through SociaHive',
+			},
+			{
+				displayName: 'Playlist Title',
+				name: 'playlistTitle',
+				type: 'string',
+				required: true,
+				default: '',
+				displayOptions: { show: { resource: ['youtubeVideo'], operation: ['addToPlaylist'] } },
+				description: 'A title that no playlist has creates a public playlist',
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 50 },
+				default: 50,
+				displayOptions: { show: { resource: ['youtubeVideo'], operation: ['getAll'] } },
+				description: 'Max number of results to return',
+			},
+			{
+				displayName: 'Update Fields',
+				name: 'updateFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				displayOptions: { show: { resource: ['youtubeVideo'], operation: ['update'] } },
+				options: [
+					{
+						displayName: 'Description',
+						name: 'description',
+						type: 'string',
+						typeOptions: { rows: 4 },
+						default: '',
+						description: 'Replaces the description',
+					},
+					{
+						displayName: 'Tags',
+						name: 'tags',
+						type: 'string',
+						default: '',
+						description: 'Comma-separated. Replaces all tags.',
+					},
+					{
+						displayName: 'Title',
+						name: 'title',
+						type: 'string',
+						default: '',
+						description: 'Up to 100 characters',
+					},
+					{
+						displayName: 'Visibility',
+						name: 'privacy',
+						type: 'options',
+						options: [
+							{ name: 'Private', value: 'private' },
+							{ name: 'Public', value: 'public' },
+							{ name: 'Unlisted', value: 'unlisted' },
+						],
+						default: 'private',
+					},
+				],
+			},
 		],
 	};
 
@@ -417,6 +542,7 @@ export class Sociahive implements INodeType {
 		loadOptions: {
 			getAccounts,
 			getFlowAccounts,
+			getYouTubeAccounts,
 		},
 	};
 
@@ -474,6 +600,8 @@ export class Sociahive implements INodeType {
 				} else if (resource === 'flow' && operation === 'getStats') {
 					const flowId = encodeURIComponent(this.getNodeParameter('flowId', i) as string);
 					result = await sociahiveApiRequest.call(this, 'GET', `/flows/${flowId}/stats`);
+				} else if (resource === 'youtubeVideo') {
+					result = await runYouTubeVideo(this, i, operation);
 				} else if (resource === 'analytics' && operation === 'getOverview') {
 					const options = this.getNodeParameter('analyticsOptions', i, {}) as IDataObject;
 					const qs: IDataObject = {};
@@ -541,11 +669,16 @@ function buildCreatePostBody(
 
 	const text = ctx.getNodeParameter('text', i, '') as string;
 	const mediaParam = ctx.getNodeParameter('media', i, {}) as {
-		items?: Array<{ type: string; url: string }>;
+		items?: Array<{ type: string; url: string; coverUrl?: string }>;
 	};
 	const media = (mediaParam.items ?? [])
 		.filter((m) => m.url && m.url.trim())
-		.map((m) => ({ type: m.type, url: m.url.trim() }));
+		.map((m) => {
+			const item: IDataObject = { type: m.type, url: m.url.trim() };
+			const cover = m.coverUrl?.trim();
+			if (cover && m.type === 'video') item.cover_url = cover;
+			return item;
+		});
 
 	const timezone = (ctx.getNodeParameter('timezone', i, '') as string).trim() || ctx.getTimezone();
 	const when = ctx.getNodeParameter('scheduleType', i) as string;
@@ -570,6 +703,52 @@ function buildCreatePostBody(
 		body.schedule_type = 'scheduled';
 	}
 	return body;
+}
+
+async function runYouTubeVideo(
+	ctx: IExecuteFunctions,
+	i: number,
+	operation: string,
+): Promise<IDataObject | IDataObject[]> {
+	const account_id = ctx.getNodeParameter('youtubeAccountId', i) as string;
+
+	if (operation === 'getAll') {
+		const limit = ctx.getNodeParameter('limit', i) as number;
+		const response = await sociahiveApiRequest.call(ctx, 'GET', '/youtube/videos', undefined, {
+			account_id,
+			limit,
+		});
+		return ((response.data as IDataObject | undefined)?.videos as IDataObject[] | undefined) ?? [];
+	}
+
+	const videoId = (ctx.getNodeParameter('videoId', i) as string).trim();
+	if (operation === 'addToPlaylist') {
+		const response = await sociahiveApiRequest.call(ctx, 'POST', '/youtube/playlists/items', {
+			account_id,
+			video_id: videoId,
+			playlist_title: ctx.getNodeParameter('playlistTitle', i) as string,
+		});
+		return (response.data as IDataObject) ?? response;
+	}
+
+	const { tags, ...fields } = ctx.getNodeParameter('updateFields', i, {}) as IDataObject;
+	const body: IDataObject = { account_id, ...fields };
+	if (tags !== undefined) {
+		body.tags = String(tags)
+			.split(',')
+			.map((tag) => tag.trim())
+			.filter(Boolean);
+	}
+	if (Object.keys(body).length === 1) {
+		throw new NodeOperationError(ctx.getNode(), 'Add at least one field to change', { itemIndex: i });
+	}
+	const response = await sociahiveApiRequest.call(
+		ctx,
+		'PATCH',
+		`/youtube/videos/${encodeURIComponent(videoId)}`,
+		body,
+	);
+	return (response.data as IDataObject) ?? response;
 }
 
 async function listPosts(ctx: IExecuteFunctions, i: number): Promise<IDataObject[]> {
