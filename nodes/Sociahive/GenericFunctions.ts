@@ -82,6 +82,16 @@ export async function getYouTubeAccounts(
 		.map((account) => ({ name: accountLabel(account), value: account.id as string }));
 }
 
+/** Facebook Pages only, for the Facebook post operations. */
+export async function getFacebookAccounts(
+	this: ILoadOptionsFunctions,
+): Promise<INodePropertyOptions[]> {
+	const accounts = await listConnectedAccounts.call(this);
+	return accounts
+		.filter((account) => account.platform === 'facebook')
+		.map((account) => ({ name: accountLabel(account), value: account.id as string }));
+}
+
 /** Accounts for flows: flows are listed by the account's platform user id. */
 export async function getFlowAccounts(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 	const accounts = await listConnectedAccounts.call(this);

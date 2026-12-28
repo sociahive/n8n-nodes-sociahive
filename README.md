@@ -84,6 +84,9 @@ API access is part of the SociaHive trial and every paid plan. On the free plan 
 | Post | Create | Creates a post on one or more accounts: **Save as Draft**, **Publish Now** or **Schedule** (a time in the future). Optional images and videos by public URL. The post's timezone defaults to the workflow's timezone. |
 | Post | Get | Gets one post with its per-platform status. |
 | Post | Get Many | Lists posts, optionally by status. |
+| Facebook Post | Get Many | Lists the posts on a connected Facebook Page, newest first, including ones that were not posted through SociaHive. |
+| Facebook Post | Update | Changes the text of a post. Facebook only allows this for posts made through SociaHive. |
+| Facebook Post | Delete | Deletes a post from the Page. This cannot be undone. |
 | YouTube Video | Get Many | Lists the videos and Shorts of a connected YouTube channel, newest first, including ones that were not posted through SociaHive. |
 | YouTube Video | Update | Changes the title, description, tags or visibility of a video. Only the fields you add change. |
 | YouTube Video | Add to Playlist | Adds a video to a playlist by title. A title that no playlist has creates the playlist. |
