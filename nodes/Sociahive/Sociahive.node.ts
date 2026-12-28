@@ -10,6 +10,7 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workf
 
 import {
 	getAccounts,
+	getFacebookAccounts,
 	getFlowAccounts,
 	getYouTubeAccounts,
 	listConnectedAccounts,
@@ -56,6 +57,7 @@ export class Sociahive implements INodeType {
 				options: [
 					{ name: 'Account', value: 'account' },
 					{ name: 'Analytics', value: 'analytics' },
+					{ name: 'Facebook Post', value: 'facebookPost' },
 					{ name: 'Flow', value: 'flow' },
 					{ name: 'Media', value: 'media' },
 					{ name: 'Post', value: 'post' },
@@ -166,6 +168,20 @@ export class Sociahive implements INodeType {
 				},
 				description:
 					'When to publish. A time without an offset is read in the timezone below. Must be in the future.',
+			},
+			{
+				displayName: 'Post Type',
+				name: 'contentType',
+				type: 'options',
+				options: [
+					{ name: 'Feed Post', value: 'feed' },
+					{ name: 'Reel', value: 'reel' },
+					{ name: 'Story', value: 'story' },
+				],
+				default: 'feed',
+				displayOptions: { show: { resource: ['post'], operation: ['create'] } },
+				description:
+					'For Facebook and Instagram; other accounts ignore it. A reel needs one video, 3 to 90 seconds long on Facebook.',
 			},
 			{
 				displayName: 'Media',
@@ -422,6 +438,75 @@ export class Sociahive implements INodeType {
 				],
 			},
 
+			// ── Facebook post ────────────────────────────────────────
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: { show: { resource: ['facebookPost'] } },
+				options: [
+					{
+						name: 'Delete',
+						value: 'delete',
+						description: 'Delete a post from the Page. This cannot be undone.',
+						action: 'Delete a facebook post',
+					},
+					{
+						name: 'Get Many',
+						value: 'getAll',
+						description: "List the Page's posts, newest first",
+						action: 'Get many facebook posts',
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						description: 'Change the text of a post made through SociaHive',
+						action: 'Update a facebook post',
+					},
+				],
+				default: 'getAll',
+			},
+			{
+				displayName: 'Account Name or ID',
+				name: 'facebookAccountId',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getFacebookAccounts' },
+				required: true,
+				default: '',
+				displayOptions: { show: { resource: ['facebookPost'] } },
+				description:
+					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+			},
+			{
+				displayName: 'Facebook Post ID',
+				name: 'facebookPostId',
+				type: 'string',
+				required: true,
+				default: '',
+				displayOptions: { show: { resource: ['facebookPost'], operation: ['update', 'delete'] } },
+				description: 'The ID from Facebook Post > Get Many',
+			},
+			{
+				displayName: 'Text',
+				name: 'facebookText',
+				type: 'string',
+				typeOptions: { rows: 4 },
+				required: true,
+				default: '',
+				displayOptions: { show: { resource: ['facebookPost'], operation: ['update'] } },
+				description: 'Replaces the text. Facebook only allows this for posts made through SociaHive.',
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 100 },
+				default: 50,
+				displayOptions: { show: { resource: ['facebookPost'], operation: ['getAll'] } },
+				description: 'Max number of results to return',
+			},
+
 			// ── YouTube video ────────────────────────────────────────
 			{
 				displayName: 'Operation',
@@ -541,6 +626,7 @@ export class Sociahive implements INodeType {
 	methods = {
 		loadOptions: {
 			getAccounts,
+			getFacebookAccounts,
 			getFlowAccounts,
 			getYouTubeAccounts,
 		},
@@ -600,6 +686,8 @@ export class Sociahive implements INodeType {
 				} else if (resource === 'flow' && operation === 'getStats') {
 					const flowId = encodeURIComponent(this.getNodeParameter('flowId', i) as string);
 					result = await sociahiveApiRequest.call(this, 'GET', `/flows/${flowId}/stats`);
+				} else if (resource === 'facebookPost') {
+					result = await runFacebookPost(this, i, operation);
 				} else if (resource === 'youtubeVideo') {
 					result = await runYouTubeVideo(this, i, operation);
 				} else if (resource === 'analytics' && operation === 'getOverview') {
@@ -655,6 +743,7 @@ function buildCreatePostBody(
 	if (ids.length === 0) {
 		throw new NodeOperationError(ctx.getNode(), 'Choose at least one account', { itemIndex: i });
 	}
+	const contentType = ctx.getNodeParameter('contentType', i, 'feed') as string;
 	const platforms = ids.map((id) => {
 		const platform = platformById.get(id);
 		if (!platform) {
@@ -663,6 +752,9 @@ function buildCreatePostBody(
 				`Account "${id}" is not one of your connected accounts`,
 				{ itemIndex: i },
 			);
+		}
+		if (contentType !== 'feed' && (platform === 'facebook' || platform === 'instagram')) {
+			return { platform, account_id: id, content_type: contentType };
 		}
 		return { platform, account_id: id };
 	});
@@ -703,6 +795,35 @@ function buildCreatePostBody(
 		body.schedule_type = 'scheduled';
 	}
 	return body;
+}
+
+async function runFacebookPost(
+	ctx: IExecuteFunctions,
+	i: number,
+	operation: string,
+): Promise<IDataObject | IDataObject[]> {
+	const account_id = ctx.getNodeParameter('facebookAccountId', i) as string;
+
+	if (operation === 'getAll') {
+		const limit = ctx.getNodeParameter('limit', i) as number;
+		const response = await sociahiveApiRequest.call(ctx, 'GET', '/facebook/posts', undefined, {
+			account_id,
+			limit,
+		});
+		return ((response.data as IDataObject | undefined)?.posts as IDataObject[] | undefined) ?? [];
+	}
+
+	const postId = encodeURIComponent((ctx.getNodeParameter('facebookPostId', i) as string).trim());
+	const response =
+		operation === 'delete'
+			? await sociahiveApiRequest.call(ctx, 'DELETE', `/facebook/posts/${postId}`, undefined, {
+					account_id,
+				})
+			: await sociahiveApiRequest.call(ctx, 'PATCH', `/facebook/posts/${postId}`, {
+					account_id,
+					text: ctx.getNodeParameter('facebookText', i) as string,
+				});
+	return (response.data as IDataObject) ?? response;
 }
 
 async function runYouTubeVideo(
