@@ -2,6 +2,13 @@
 
 All notable changes to `n8n-nodes-sociahive` are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- YouTube Video: Get Many, Update and Add to Playlist, for any video of a connected channel.
+- Post > Create: a **Cover URL** on each video, used as its cover on YouTube, Facebook, Instagram and Pinterest.
+
 ## [0.2.1] - 2026-10-20
 
 ### Changed

@@ -84,6 +84,9 @@ API access is part of the SociaHive trial and every paid plan. On the free plan 
 | Post | Create | Creates a post on one or more accounts: **Save as Draft**, **Publish Now** or **Schedule** (a time in the future). Optional images and videos by public URL. The post's timezone defaults to the workflow's timezone. |
 | Post | Get | Gets one post with its per-platform status. |
 | Post | Get Many | Lists posts, optionally by status. |
+| YouTube Video | Get Many | Lists the videos and Shorts of a connected YouTube channel, newest first, including ones that were not posted through SociaHive. |
+| YouTube Video | Update | Changes the title, description, tags or visibility of a video. Only the fields you add change. |
+| YouTube Video | Add to Playlist | Adds a video to a playlist by title. A title that no playlist has creates the playlist. |
 | Media | Upload From URL | Copies a JPEG, PNG, WebP, MP4 or MOV from a public URL into SociaHive and returns its `url`, `key`, `size_bytes` and `mime_type`. Use the `url` in Post > Create. |
 | Flow | Get Many | Lists the automations of one connected account. |
 | Flow | Get | Gets an automation with its steps. |

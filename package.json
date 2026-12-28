@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-sociahive",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"description": "n8n community nodes for SociaHive: schedule social posts, upload media, manage DM automations and receive SociaHive events.",
 	"license": "MIT",
 	"homepage": "https://www.sociahive.com/developers",

@@ -72,6 +72,16 @@ export async function getAccounts(this: ILoadOptionsFunctions): Promise<INodePro
 	}));
 }
 
+/** YouTube channels only, for the video operations. */
+export async function getYouTubeAccounts(
+	this: ILoadOptionsFunctions,
+): Promise<INodePropertyOptions[]> {
+	const accounts = await listConnectedAccounts.call(this);
+	return accounts
+		.filter((account) => account.platform === 'youtube')
+		.map((account) => ({ name: accountLabel(account), value: account.id as string }));
+}
+
 /** Accounts for flows: flows are listed by the account's platform user id. */
 export async function getFlowAccounts(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 	const accounts = await listConnectedAccounts.call(this);
